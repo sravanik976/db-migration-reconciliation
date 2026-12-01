@@ -1,0 +1,74 @@
+# Legacy CRM (crm schema) -> modern core banking (core schema)
+
+source:
+  url: ${SOURCE_DB_URL:-postgresql+psycopg2://legacy:legacy@localhost:5434/legacy_crm}
+  schema: crm
+
+target:
+  url: ${TARGET_DB_URL:-postgresql+psycopg2://modern:modern@localhost:5435/core_banking}
+  schema: core
+
+options:
+  batch_size: ${DBMIG_BATCH_SIZE:-5000}
+  include_all_tables: true
+  masking_secret_env: MASKING_SECRET   # HMAC key; never commit it
+  report_dir: reports
+
+tables:
+  branches:
+    columns:
+      branch_nm: {rename: branch_name}
+      state_cd:  {rename: state_code}
+      opened_dt: {rename: opened_date}
+
+  customers:
+    columns:
+      cust_id:     {rename: customer_id}
+      first_nm:    {rename: first_name, mask: {strategy: fake_name, kind: first}}
+      last_nm:     {rename: last_name,  mask: {strategy: fake_name, kind: last}}
+      ssn:         {mask: {strategy: tokenize, keep_last: 4}}
+      dob:         {rename: birth_year_date, mask: {strategy: generalize, to: year}}
+      email:       {mask: {strategy: tokenize, format: email}}
+      phone:       {mask: {strategy: partial, keep_last: 4}}
+      addr_line1:  {rename: address_line1, mask: {strategy: redact, value: "[REDACTED]"}}
+      state_cd:    {rename: state_code}
+      zip_cd:      {rename: zip_code}
+      active_flg:  {rename: is_active, convert: yn_to_bool}
+      created_dt:  {rename: created_at}
+      last_upd_dt: {rename: updated_at}
+
+  accounts:
+    columns:
+      acct_id:     {rename: account_id}
+      cust_id:     {rename: customer_id}
+      acct_type:   {rename: account_type}
+      acct_no:     {rename: account_number_hash, mask: {strategy: hash, length: 32}}
+      open_dt:     {rename: opened_date}
+      close_dt:    {rename: closed_date}
+      balance_amt: {rename: balance}
+      status_cd:   {rename: status_code}
+
+  transactions:
+    columns:
+      txn_id:      {rename: transaction_id}
+      acct_id:     {rename: account_id}
+      txn_ts:      {rename: posted_at}
+      txn_type:    {rename: transaction_type}
+      merchant_nm: {rename: merchant_name}
+      memo_txt:    {rename: memo}
+
+  employees:
+    columns:
+      emp_id:      {rename: employee_id}
+      full_nm:     {rename: full_name, mask: {strategy: fake_name, kind: full}}
+      ssn:         {mask: {strategy: hash, length: 32}}
+      email:       {mask: {strategy: tokenize, format: email, domain: corp.example.com}}
+      salary_amt:  {rename: salary}
+      hire_dt:     {rename: hire_date, mask: {strategy: date_shift, max_days: 30, key_column: emp_id}}
+      mgr_emp_id:  {rename: manager_employee_id}
+
+reconciliation:
+  checksum: true
+  profile: true
+  pii_leak_sample: -1   # -1: every row checked against its own source value; N: search target for N sampled source values
+  max_mismatches_reported: 20

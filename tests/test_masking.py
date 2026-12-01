@@ -31,6 +31,13 @@ def test_tokenize_preserves_format_and_tail():
     assert out != "123-45-6789"
 
 
+def test_tokenize_never_returns_the_input():
+    # with a 1-digit head, ~1 in 10 values would map to themselves without the retry
+    f = m(strategy="tokenize", keep_last=3)
+    for n in range(1000, 2000):
+        assert f(str(n), {}) != str(n)
+
+
 def test_tokenize_letters_keep_case():
     out = m(strategy="tokenize")("AB12cd", {})
     assert re.fullmatch(r"[A-Z]{2}\d{2}[a-z]{2}", out)

@@ -78,8 +78,19 @@ def tokenize(secret: str, format: str = "preserve", keep_last: int = 0, domain: 
             return f"u_{_digest(secret, 'email', s.lower()).hex()[:10]}@{domain}"
 
         head, tail = (s[:-keep_last], s[-keep_last:]) if keep_last and len(s) > keep_last else (s, "")
-        stream = _digest(secret, "tok", s)
-        digits = _digits(secret, "tok", s, len(head))
+        if not any(ch.isalnum() for ch in head):
+            return s
+        # A short head can map onto itself by chance (1 in 10^5 for an SSN),
+        # which would leave the real value in the target. Re-derive until it differs.
+        for attempt in range(16):
+            out = _shape(head, f"tok{attempt}", s)
+            if out != head:
+                return out + tail
+        raise MaskingError("could not tokenize value to something different from the input")
+
+    def _shape(head: str, purpose: str, s: str) -> str:
+        stream = _digest(secret, purpose, s)
+        digits = _digits(secret, purpose, s, len(head))
         out = []
         for i, ch in enumerate(head):
             if ch.isdigit():
@@ -89,7 +100,7 @@ def tokenize(secret: str, format: str = "preserve", keep_last: int = 0, domain: 
                 out.append(chr(ord(base) + stream[i % len(stream)] % 26))
             else:
                 out.append(ch)
-        return "".join(out) + tail
+        return "".join(out)
     return fn
 
 
